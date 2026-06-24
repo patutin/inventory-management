@@ -6,6 +6,8 @@ export default {
     orders: '注文',
     finance: '財務',
     demandForecast: '需要予測',
+    restocking: '再入荷',
+    reports: 'レポート',
     companyName: '触媒コンポーネンツ',
     subtitle: '在庫管理システム'
   },
@@ -126,7 +128,37 @@ export default {
       status: 'ステータス',
       expectedDelivery: '予定配達日',
       actualDelivery: '実際の配達日'
-    }
+    },
+    submittedOrders: '提出済み再入荷注文'
+  },
+
+  // Restocking
+  restocking: {
+    title: '再入荷',
+    description: '予算を設定し、需要予測に基づく再入荷推奨品目を確認します',
+    budgetLabel: '利用可能な予算',
+    recommendedItems: '推奨品目',
+    table: {
+      sku: 'SKU',
+      name: '品目',
+      warehouse: '倉庫',
+      onHand: '手持在庫数',
+      reorderPoint: '再注文点',
+      demand: '需要（現在 / 予測）',
+      trend: '傾向',
+      suggestedQty: '推奨数量',
+      unitCost: '単価',
+      estimatedCost: '推定コスト'
+    },
+    totalCost: '合計コスト',
+    remainingBudget: '残り予算',
+    itemCount: '選択品目数',
+    placeOrder: '注文を出す',
+    placingOrder: '注文中...',
+    noRecommendations: 'この予算内で再入荷が必要な品目はありません',
+    orderSuccess: '再入荷注文 {orderNumber} が正常に送信されました',
+    orderError: '再入荷注文の送信に失敗しました',
+    leadTime: '14日のリードタイム'
   },
 
   // Finance/Spending
@@ -185,6 +217,38 @@ export default {
       change: '変化',
       trend: 'トレンド',
       period: '期間'
+    }
+  },
+
+  // Reports
+  reports: {
+    title: 'パフォーマンスレポート',
+    description: '四半期ごとの業績指標と月別トレンドを表示します',
+    loading: 'レポートを読み込み中...',
+    quarterly: {
+      title: '四半期業績',
+      quarter: '四半期',
+      totalOrders: '総注文数',
+      totalRevenue: '総収益',
+      avgOrderValue: '平均注文額',
+      fulfillmentRate: '履行率'
+    },
+    monthlyTrend: {
+      title: '月別収益トレンド'
+    },
+    monthOverMonth: {
+      title: '月次比較分析',
+      month: '月',
+      orders: '注文数',
+      revenue: '収益',
+      change: '変化',
+      growthRate: '成長率'
+    },
+    summary: {
+      totalRevenueYtd: '総収益（年初来）',
+      avgMonthlyRevenue: '平均月間収益',
+      totalOrdersYtd: '総注文数（年初来）',
+      bestQuarter: '最高業績四半期'
     }
   },
 
