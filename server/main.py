@@ -2,7 +2,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
 from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+from datetime import datetime, timedelta
+import uuid
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, submitted_restock_orders
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -120,6 +122,46 @@ class CreatePurchaseOrderRequest(BaseModel):
     expected_delivery_date: str
     notes: Optional[str] = None
 
+class RestockRecommendation(BaseModel):
+    sku: str
+    name: str
+    category: str
+    warehouse: str
+    quantity_on_hand: int
+    reorder_point: int
+    current_demand: int
+    forecasted_demand: int
+    trend: str
+    suggested_quantity: int
+    unit_cost: float
+    estimated_cost: float
+
+class RestockRecommendationsResponse(BaseModel):
+    budget: float
+    total_cost: float
+    items: List[RestockRecommendation]
+
+class RestockOrderItem(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_cost: float
+    line_cost: float
+
+class SubmitRestockOrderRequest(BaseModel):
+    budget: float
+    items: List[RestockOrderItem]
+
+class SubmittedRestockOrder(BaseModel):
+    order_id: str
+    order_number: str
+    items: List[RestockOrderItem]
+    total_cost: float
+    status: str
+    order_date: str
+    lead_time_days: int
+    expected_delivery: str
+
 # API endpoints
 @app.get("/")
 def root():
@@ -178,6 +220,100 @@ def get_backlog():
         item_dict["has_purchase_order"] = has_po
         result.append(item_dict)
     return result
+
+@app.get("/api/restocking/recommendations", response_model=RestockRecommendationsResponse)
+def get_restock_recommendations(budget: float = 10000):
+    """Recommend restock items for low-stock inventory within a budget.
+
+    Eligibility: inventory rows where quantity_on_hand <= reorder_point.
+    suggested_quantity = max(forecasted_demand - current_demand, reorder_point - quantity_on_hand, 0),
+    joining demand_forecasts.json to inventory.json by item_sku == sku (per-warehouse row, no
+    cross-warehouse aggregation). Items are ranked by largest stock shortfall first (ties broken
+    by lowest cost) and greedily added while skipping items that would exceed the budget, so
+    cheaper lower-ranked items can still be included. This is an intentional simplification, not
+    an optimal knapsack solve.
+    """
+    if budget < 0:
+        raise HTTPException(status_code=400, detail="Budget must be non-negative")
+
+    candidates = []
+    for item in inventory_items:
+        quantity_on_hand = item["quantity_on_hand"]
+        reorder_point = item["reorder_point"]
+        if quantity_on_hand > reorder_point:
+            continue
+
+        forecast = next((f for f in demand_forecasts if f["item_sku"] == item["sku"]), None)
+        current_demand = forecast["current_demand"] if forecast else 0
+        forecasted_demand = forecast["forecasted_demand"] if forecast else 0
+        trend = forecast["trend"] if forecast else "stable"
+
+        demand_shortfall = max(forecasted_demand - current_demand, 0)
+        stock_shortfall = max(reorder_point - quantity_on_hand, 0)
+        suggested_quantity = max(demand_shortfall, stock_shortfall, 0)
+        if suggested_quantity == 0:
+            continue
+
+        estimated_cost = round(suggested_quantity * item["unit_cost"], 2)
+        candidates.append({
+            "sku": item["sku"],
+            "name": item["name"],
+            "category": item["category"],
+            "warehouse": item["warehouse"],
+            "quantity_on_hand": quantity_on_hand,
+            "reorder_point": reorder_point,
+            "current_demand": current_demand,
+            "forecasted_demand": forecasted_demand,
+            "trend": trend,
+            "suggested_quantity": suggested_quantity,
+            "unit_cost": item["unit_cost"],
+            "estimated_cost": estimated_cost,
+            "stock_shortfall": stock_shortfall,
+        })
+
+    candidates.sort(key=lambda c: (-c["stock_shortfall"], c["estimated_cost"]))
+
+    selected = []
+    running_total = 0.0
+    for candidate in candidates:
+        if running_total + candidate["estimated_cost"] <= budget:
+            running_total += candidate["estimated_cost"]
+            selected.append({k: v for k, v in candidate.items() if k != "stock_shortfall"})
+
+    return RestockRecommendationsResponse(
+        budget=budget,
+        total_cost=round(running_total, 2),
+        items=selected
+    )
+
+@app.post("/api/restocking/orders", response_model=SubmittedRestockOrder, status_code=201)
+def submit_restock_order(request: SubmitRestockOrderRequest):
+    """Submit one combined restock order for all selected items.
+
+    Always uses a fixed 14-day lead time regardless of item category.
+    """
+    if not request.items:
+        raise HTTPException(status_code=400, detail="No items provided")
+
+    order_date = datetime.now()
+    expected_delivery = order_date + timedelta(days=14)
+    new_order = {
+        "order_id": str(uuid.uuid4()),
+        "order_number": f"RST-{len(submitted_restock_orders) + 1001}",
+        "items": [item.model_dump() for item in request.items],
+        "total_cost": round(sum(item.line_cost for item in request.items), 2),
+        "status": "Processing",
+        "order_date": order_date.isoformat(),
+        "lead_time_days": 14,
+        "expected_delivery": expected_delivery.isoformat(),
+    }
+    submitted_restock_orders.append(new_order)
+    return new_order
+
+@app.get("/api/restocking/orders", response_model=List[SubmittedRestockOrder])
+def get_submitted_restock_orders():
+    """Return all restock orders submitted in this server session (in-memory, not persisted)."""
+    return submitted_restock_orders
 
 @app.get("/api/dashboard/summary")
 def get_dashboard_summary(
